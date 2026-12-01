@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 京东「只搜不点详情」取价。详情页是封禁主因，本脚本永不打开 item 页。
@@ -60,6 +60,15 @@ EXTRACT_JS = r"""
 """
 
 
+STATE_JS = r"""
+(() => {
+  const u = location.href, t = document.title || '';
+  if (/passport\.jd\.com|\/login/i.test(u)) return 'login';
+  if (/limit\.html|安全验证|验证中心|访问受限/i.test(u + t)) return 'blocked';
+  return 'ok';
+})()
+"""
+
 def log(**kw):
     print(json.dumps(kw, ensure_ascii=True), flush=True)
 
@@ -107,7 +116,7 @@ def main():
         return 1
 
     bp = BridgePage()
-    if not bp.is_extension_connected():
+    if not bp.wait_extension(20):
         print("扩展未连接，先跑 python doctor.py")
         return 1
     bp.set_match("jd.com")
@@ -122,6 +131,18 @@ def main():
             try:
                 bp.navigate(url)
                 time.sleep(4)
+                state = str(bp.evaluate(STATE_JS) or "")
+                if state == "login":
+                    log(event="LOGIN_REQUIRED", kw=kw,
+                        action="Chrome 里京东未登录，登录后重跑；这不是软封")
+                    summary.append({"kw": kw, "total": 0, "login_required": True})
+                    stopped = True
+                    break
+                if state == "blocked":
+                    log(event="BLOCKED", kw=kw, action="京东风控/验证页，停止本轮")
+                    summary.append({"kw": kw, "total": 0, "blocked": True})
+                    stopped = True
+                    break
                 n = bp.count("[data-sku]")
                 if not n:
                     log(event="EMPTY_RESULT_SOFT_BLOCK", kw=kw,

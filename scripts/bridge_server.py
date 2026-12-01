@@ -17,6 +17,8 @@ import argparse
 import asyncio
 import json
 import logging
+import os
+import time
 import uuid
 
 import websockets
@@ -30,6 +32,10 @@ log = logging.getLogger("xianyu-bridge")
 
 extension_ws = None
 pending: dict[str, asyncio.Future] = {}
+active_cli = 0
+last_cli_at = time.monotonic()
+started_at = time.time()
+IDLE_EXIT = 0
 
 
 async def handle_extension(ws):
@@ -53,8 +59,17 @@ async def handle_extension(ws):
 
 
 async def handle_cli(ws, first):
+    global active_cli, last_cli_at
+    last_cli_at = time.monotonic()
     if first.get("method") == "__status__":
-        await ws.send(json.dumps({"result": {"extension_connected": extension_ws is not None}}))
+        await ws.send(json.dumps({"result": {
+            "extension_connected": extension_ws is not None,
+            "pid": os.getpid(),
+            "started_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(started_at)),
+            "idle_exit_s": IDLE_EXIT,
+            "idle_for_s": int(time.monotonic() - last_cli_at),
+            "active_cli": active_cli,
+        }}))
         return
     if extension_ws is None:
         await ws.send(json.dumps({"error": "extension not connected"}))
@@ -63,14 +78,19 @@ async def handle_cli(ws, first):
     mid = str(uuid.uuid4())
     fut = asyncio.get_running_loop().create_future()
     pending[mid] = fut
-    await extension_ws.send(json.dumps(
-        {"id": mid, "method": first.get("method"), "params": first.get("params", {})},
-        ensure_ascii=False))
+    active_cli += 1
     try:
-        resp = await asyncio.wait_for(fut, timeout=TIMEOUT)
-    except asyncio.TimeoutError:
-        pending.pop(mid, None)
-        resp = {"error": "extension command timeout"}
+        await extension_ws.send(json.dumps(
+            {"id": mid, "method": first.get("method"), "params": first.get("params", {})},
+            ensure_ascii=False))
+        try:
+            resp = await asyncio.wait_for(fut, timeout=TIMEOUT)
+        except asyncio.TimeoutError:
+            pending.pop(mid, None)
+            resp = {"error": "extension command timeout"}
+    finally:
+        active_cli -= 1
+        last_cli_at = time.monotonic()
     await ws.send(json.dumps(resp, ensure_ascii=False))
 
 
@@ -88,16 +108,32 @@ async def handler(ws):
         await ws.send(json.dumps({"error": f"unknown role: {role}"}))
 
 
+async def idle_watchdog(idle_s: int):
+    """没有任何脚本活动超过 idle_s 秒就自行退出，扩展会自动重连，下次用到再拉起。"""
+    while True:
+        await asyncio.sleep(5)
+        if idle_s <= 0:
+            continue
+        idle_for = time.monotonic() - last_cli_at
+        if active_cli == 0 and not pending and idle_for >= idle_s:
+            log.info("空闲 %d 秒，桥自动退出", int(idle_for))
+            os._exit(0)
+
+
 async def main(port: int):
-    log.info("listening on ws://%s:%s", HOST, port)
+    log.info("listening on ws://%s:%s (idle-exit=%ss)", HOST, port, IDLE_EXIT or "off")
     async with websockets.serve(handler, HOST, port, max_size=80 * 1024 * 1024):
+        asyncio.create_task(idle_watchdog(IDLE_EXIT))
         await asyncio.Future()
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("--idle-exit", type=int, default=int(os.environ.get("XY_BRIDGE_IDLE", "0")),
+                    help="无脚本活动多少秒后自动退出；0 = 常驻")
     args = ap.parse_args()
+    IDLE_EXIT = max(0, args.idle_exit)
     try:
         asyncio.run(main(args.port))
     except KeyboardInterrupt:

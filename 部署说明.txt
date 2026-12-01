@@ -1,0 +1,52 @@
+闲鱼·京东代发自动化 —— 本机部署说明
+
+一、位置
+  项目目录：C:\Users\wangm\.dsh\skills\xianyu-jd-arbitrage
+  来源仓库：https://github.com/Wangmarco123/xianyu-jd-arbitrage-skill
+  更新方式：在本目录执行 git pull
+
+二、已部署内容
+  1. 仓库克隆到 DSH 技能目录，DSH 自动识别技能 xianyu-jd-arbitrage
+  2. Python 虚拟环境 .venv（3.12）：websockets 17.4、pillow 13.0.0
+  3. 选品配置 scope.jsonc（由 scope.example.jsonc 复制）
+  4. Chrome 扩展 Xianyu Bridge 已加载（连接 ws://localhost:9444）
+
+三、桥服务：按需启停，不常驻、不开机自启
+  平时不用管，脚本会自己拉起来；拉起后 900 秒没有脚本活动会自动退出。
+
+  手动控制：
+    启动：.venv\Scripts\python.exe scripts\bridge_ctl.py ensure
+    状态：.venv\Scripts\python.exe scripts\bridge_ctl.py status
+    停止：.venv\Scripts\python.exe scripts\bridge_ctl.py stop
+
+  Windows 双击版：启动桥.cmd / 停止桥.cmd
+
+四、登录态前提（重要）
+  京东搜索页必须已登录，否则会被跳到 passport.jd.com，脚本返回 LOGIN_REQUIRED（退出码 4）。
+  同时请在同一个 Chrome 里登录闲鱼（www.goofish.com），上架才有登录态。
+  登录态过期后重新登录即可，不需要重装扩展。
+
+五、按大概意思找货（新增）
+  .venv\Scripts\python.exe scripts\find_products.py --brief "帮我一万二左右找台苹果笔记本，要全新的自营"
+  .venv\Scripts\python.exe scripts\find_products.py --keywords "MacBook Air" --min-price 8000 --max-price 12000
+  .venv\Scripts\python.exe scripts\find_products.py --brief "华为非凡大师 一万一以内" --products-out products.json
+
+  能听懂：品牌、品类、型号、容量（512G/1T）、颜色、预算（8000-12000 / 一万二左右 / 一万一以内 / 8000以上）、数量（两台）。
+  结果：data\find_<时间>.json，每条带京东价、闲鱼标价（京东价 − 200）、匹配分数、sku。
+  --products-out 直接生成 products.json，接着就能生成文案和上架。
+
+六、完整链路
+  找货 → find_products.py
+  取图 → images.py（品牌官网图，不用京东主图）
+  文案 → listings.py（闲鱼价 = 京东价 − 200）
+  上架 → publish.py（先 --dry-run 预览）
+  体检 → postcheck.py（发布后 60 秒内）
+
+七、硬规则（违反必踩坑）
+  1. 发布类目固定「其他闲置」，手机类目会被无忧卖锁定
+  2. 绝不打开京东商品详情页，只用搜索页取价
+  3. 京东搜索 0 条先看是不是未登录，再判断软封；真软封要静置 2 小时
+  4. 图片只用品牌官网
+  5. 发布按钮必须 CDP 可信点击（脚本已内置）
+  6. 发布后 60 秒内跑 postcheck.py
+  7. 定价已含 1.6% 鱼小铺服务费口径

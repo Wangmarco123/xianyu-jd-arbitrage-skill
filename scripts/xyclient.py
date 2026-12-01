@@ -36,16 +36,21 @@ def _port_open(host="127.0.0.1", port=9444, timeout=0.4) -> bool:
         return False
 
 
+BRIDGE_IDLE_EXIT = int(os.environ.get("XY_BRIDGE_IDLE", "900"))
+
+
 def ensure_server(quiet=True) -> bool:
-    """桥没起就以子进程拉起，返回是否可用。"""
+    """桥没起就以子进程拉起（带空闲自动退出），返回是否可用。"""
     if _port_open():
         return True
     creation = 0
     if os.name == "nt":
-        creation = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        creation = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0) | 0x08000000
     try:
-        subprocess.Popen([sys.executable, os.path.join(HERE, "bridge_server.py")],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=creation)
+        subprocess.Popen([sys.executable, os.path.join(HERE, "bridge_server.py"),
+                          "--idle-exit", str(BRIDGE_IDLE_EXIT)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=creation, cwd=os.path.dirname(HERE))
     except Exception:
         return False
     for _ in range(20):
@@ -95,6 +100,15 @@ class BridgePage:
             return bool(json.loads(raw).get("result", {}).get("extension_connected"))
         except Exception:
             return False
+
+    def wait_extension(self, timeout_s: float = 20) -> bool:
+        """刚拉起桥时扩展要 3 秒左右才重连，这里等一下再判定。"""
+        end = time.time() + timeout_s
+        while time.time() < end:
+            if self.is_extension_connected():
+                return True
+            time.sleep(0.8)
+        return False
 
     def supports_set_match(self) -> bool:
         try:

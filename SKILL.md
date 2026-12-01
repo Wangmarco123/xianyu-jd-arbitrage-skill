@@ -21,14 +21,32 @@ description: |
 ## 前置检查（每次任务开始先跑）
 
 ```bash
+python scripts/bridge_ctl.py ensure     # 没起就拉起来（空闲 15 分钟自动退出，不常驻）
 python scripts/doctor.py
 ```
 
 必须全部 OK 才能继续：
 - `websockets OK` / `Pillow OK`
-- `bridge server: up`（没起就跑 `python scripts/bridge_server.py`）
+- `bridge server: up`
 - `extension: connected`
 - `set_match: ok` ← 这条最关键，失败说明加载的是没打补丁的旧扩展
+
+### 桥服务按需启停（不常驻、不开机自启）
+
+```bash
+python scripts/bridge_ctl.py ensure       # 任务开始：没起就起
+python scripts/bridge_ctl.py status       # 看扩展连接 / 空闲倒计时
+python scripts/bridge_ctl.py stop         # 任务结束：立刻关掉
+```
+
+- 拉起时默认带 `--idle-exit 900`：900 秒没有脚本活动就自己退出；下次被拉起时扩展 3 秒内自动重连。
+- 任务结束主动 stop 更干净，忘了 stop 也会自动退。
+- 开机自启默认关闭，需要时用 `bridge_ctl.py autostart-on` 临时打开。
+
+### 登录态前提
+
+京东搜索页需要**已登录**。被跳到 `passport.jd.com` 时脚本返回 LOGIN_REQUIRED（退出码 4），
+这不是软封：让用户在 Chrome 里登录京东后重跑即可。
 
 ## 六条硬规则（违反必踩坑）
 
@@ -77,6 +95,31 @@ python scripts/doctor.py
 - 其他平台的商品链接。
 
 ## 标准流程
+
+### Step 0 找货（用户只说了「大概意思」时先跑这个）
+
+```bash
+# 说人话：品牌/品类/预算/容量/颜色/数量都能解析
+python scripts/find_products.py --brief "帮我一万二左右找台苹果笔记本，要全新的自营"
+
+# 只给条件（最可控，Agent 解析完直接传）
+python scripts/find_products.py --keywords "MacBook Air" --min-price 8000 --max-price 12000 --limit 6
+
+# 结构化意图
+python scripts/find_products.py --intent '{"brand":"苹果","category":"笔记本","min_price":10000,"max_price":14000}'
+
+# 选中后直接产出 products.json，接着走 Step 3
+python scripts/find_products.py --brief "华为非凡大师 一万一以内" --products-out products.json
+```
+
+能解析：品牌（苹果/华为/小米/三星/索尼/佳能/尼康/富士/大疆/联想/戴尔/华硕/荣耀/OPPO/vivo/微软）、
+品类（手机/笔记本/平板/相机/镜头/耳机/手表/显示器/主机/游戏机）、型号（iPhone 18 Pro Max / Mate 80 / Galaxy S25）、
+容量（512G/1T）、颜色、预算（8000-12000、一万二左右、一万一以内、8000以上、预算1万）、数量（两台）。
+
+打分排序：型号命中 > 品牌命中 > 容量/颜色命中 > 自营；标题含「二手/翻新/官换/配件/定金」扣分。
+输出 `data/find_<时间>.json`：每条带京东价、闲鱼标价（京东价 − discount）、分数、sku、链接。
+
+退出码：0 有候选 / 2 无符合条件 / 3 触发熔断 / 4 京东未登录。
 
 ### Step 1 取价（京东搜索页，不点详情）
 
@@ -135,7 +178,9 @@ python scripts/postcheck.py <item_id> [...]
 | 脚本 | 用途 |
 |---|---|
 | `doctor.py` | 环境自检 |
-| `bridge_server.py` | 起本地 WebSocket 桥（常驻） |
+| `bridge_ctl.py` | 桥按需启停（start/ensure/stop/status/autostart-*） |
+| `bridge_server.py` | 桥本体，通常由 bridge_ctl 拉起，空闲自动退出 |
+| `find_products.py` | 自然语言找货：解析 → 搜索 → 打分排序 |
 | `jd_search.py` | 京东只搜取价 + 熔断 |
 | `images.py` | 官网图下载 → 白底 JPG |
 | `listings.py` | 文案/价格/队列生成 |
