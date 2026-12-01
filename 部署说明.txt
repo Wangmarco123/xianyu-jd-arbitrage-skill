@@ -26,14 +26,19 @@
   同时请在同一个 Chrome 里登录闲鱼（www.goofish.com），上架才有登录态。
   登录态过期后重新登录即可，不需要重装扩展。
 
-五、按大概意思找货（新增）
-  .venv\Scripts\python.exe scripts\find_products.py --brief "帮我一万二左右找台苹果笔记本，要全新的自营"
-  .venv\Scripts\python.exe scripts\find_products.py --keywords "MacBook Air" --min-price 8000 --max-price 12000
-  .venv\Scripts\python.exe scripts\find_products.py --brief "华为非凡大师 一万一以内" --products-out products.json
+五、按大概意思找货（新增，闲鱼站内）
+  默认走闲鱼站内搜索，只读：不点详情、不发消息、不下单。
 
-  能听懂：品牌、品类、型号、容量（512G/1T）、颜色、预算（8000-12000 / 一万二左右 / 一万一以内 / 8000以上）、数量（两台）。
-  结果：data\find_<时间>.json，每条带京东价、闲鱼标价（京东价 − 200）、匹配分数、sku。
-  --products-out 直接生成 products.json，接着就能生成文案和上架。
+    普通说法：.venv\Scripts\python.exe scripts\xy_search.py --brief "iPhone 15 256G 三千以内"
+    给条件：  .venv\Scripts\python.exe scripts\xy_search.py --keywords "iPhone 15 256G" --min-price 2000 --max-price 3000
+    看热门：  .venv\Scripts\python.exe scripts\xy_search.py --brief "MacBook Air M2" --sort want
+
+  能听懂：品牌、品类、型号、容量（256G/1T）、颜色、预算（8000-12000 / 一万二左右 / 一万一以内 / 8000以上）、数量（两台）。
+  会自动过滤配件/保护壳/贴膜/出租/求购/回收等干扰项，说 256G 却给 128G 的会降权。
+  结果：data\xy_find_<时间>.json，含每条价格、想要人数、标题、链接，以及最低/中位/最高价统计。
+
+  京东链路仍然保留（要把自营货搬去闲鱼时才用，需要登录京东）：
+    .venv\Scripts\python.exe scripts\find_products.py --brief "一万二左右找个苹果笔记本" --products-out products.json
 
 六、完整链路
   找货 → find_products.py

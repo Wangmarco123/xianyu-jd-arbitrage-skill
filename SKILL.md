@@ -5,9 +5,10 @@ description: |
   闲鱼网页端批量上架（CDP 可信点击绕 isTrusted）、发布后体检（是否被无忧卖锁定 / 文案是否生效）。
   发布价规则：闲鱼价 = 京东价 − 200；文案固定「京东官方直发 / 优惠 200 / 公司礼品卡折价套现 /
   非质量问题不退不换 / 质量问题走京东官方售后」，且不承诺开具发票。
-  何时调用：用户要把京东/官网商品搬去闲鱼卖、问「京东价多少顺便上架」、要做代发/无货源上架、
+  闲鱼站内找货：说一句「大概意思」（品牌/品类/预算/容量），直接在闲鱼搜索里筛出候选并排序比价。
+  何时调用：要在闲鱼里按描述找货/比价、问「闲鱼上有没有××、多少钱合适」、把京东/官网商品搬去闲鱼卖、问「京东价多少顺便上架」、要做代发/无货源上架、
   要批量发布闲鱼商品、要测京东风控节流、要判断闲鱼宝贝是否被无忧卖锁住时。
-  trigger 信号：闲鱼、上架、代发、无货源、京东取价、京东直发、无忧卖、isTrusted、发布没反应、
+  trigger 信号：闲鱼、找货、比价、行情、上架、代发、无货源、京东取价、京东直发、无忧卖、isTrusted、发布没反应、
   苹果/华为/相机/镜头上架、闲鱼改不了文案、闲鱼下架不生效。
   不适用于：闲鱼标题 SEO（用 xianyu-title-seo）、图片精修/主图设计（用 xianyu-product-images）、
   违禁词检测（用 xianyu-prohibited-checker）、抖音/小红书内容发布。
@@ -96,29 +97,43 @@ python scripts/bridge_ctl.py stop         # 任务结束：立刻关掉
 
 ## 标准流程
 
-### Step 0 找货（用户只说了「大概意思」时先跑这个）
+### Step 0-A 闲鱼站内找货（默认先跑这个）
+
+用户说「帮我找个××」「大概几千块的××」「闲鱼上有没有××」时：
 
 ```bash
-# 说人话：品牌/品类/预算/容量/颜色/数量都能解析
-python scripts/find_products.py --brief "帮我一万二左右找台苹果笔记本，要全新的自营"
+# 说人话：品牌/品类/型号/容量/颜色/预算/数量都能解析
+python scripts/xy_search.py --brief "iPhone 15 256G 三千以内，个人自用最好"
 
 # 只给条件（最可控，Agent 解析完直接传）
-python scripts/find_products.py --keywords "MacBook Air" --min-price 8000 --max-price 12000 --limit 6
+python scripts/xy_search.py --keywords "iPhone 15 256G" --min-price 2000 --max-price 3000
 
-# 结构化意图
-python scripts/find_products.py --intent '{"brand":"苹果","category":"笔记本","min_price":10000,"max_price":14000}'
+# 排序：match 匹配度 / price_asc / price_desc / want 想要人数
+python scripts/xy_search.py --brief "MacBook Air M2 五千以内" --sort want --limit 10
+```
 
-# 选中后直接产出 products.json，接着走 Step 3
+- 只读：只搜索、只读结果页，不点进详情、不发消息、不下单。
+- 过滤：价格区间 + 黑词（配件/保护壳/贴膜/出租/求购/回收/维修/定金…）。
+- 打分：型号 > 品牌 > 品类 > 容量/颜色；说好 256G 却给 128G 的扣分，但不会直接删。
+- 输出 `data/xy_find_<时间>.json`，带价格统计（最低/中位/最高），可直接看行情。
+- 退出码：0 有结果 / 2 无结果 / 4 扩展未连接。
+
+解析能力（京东链路共用同一份 `nlparse.py`）：品牌（苹果/华为/小米/三星/索尼/佳能/尼康/富士/大疆/
+联想/戴尔/华硕/荣耀/OPPO/vivo/微软）、品类（手机/笔记本/平板/相机/镜头/耳机/手表/显示器/主机/游戏机）、
+型号（iPhone 18 Pro Max / Mate 80 / Galaxy S25）、容量（512G/1T）、颜色、
+预算（8000-12000、一万二左右、一万一以内、8000以上、预算1万）、数量（两台）。
+
+### Step 0-B 京东取价（可选，只有把京东自营的货搬去闲鱼时才用）
+
+前提：Chrome 里**已登录京东**；没登录会返回 LOGIN_REQUIRED（退出码 4），不是软封。
+
+```bash
+python scripts/find_products.py --brief "帮我一万二左右找台苹果笔记本，要全新的自营"
+python scripts/find_products.py --keywords "MacBook Air" --min-price 8000 --max-price 12000
 python scripts/find_products.py --brief "华为非凡大师 一万一以内" --products-out products.json
 ```
 
-能解析：品牌（苹果/华为/小米/三星/索尼/佳能/尼康/富士/大疆/联想/戴尔/华硕/荣耀/OPPO/vivo/微软）、
-品类（手机/笔记本/平板/相机/镜头/耳机/手表/显示器/主机/游戏机）、型号（iPhone 18 Pro Max / Mate 80 / Galaxy S25）、
-容量（512G/1T）、颜色、预算（8000-12000、一万二左右、一万一以内、8000以上、预算1万）、数量（两台）。
-
-打分排序：型号命中 > 品牌命中 > 容量/颜色命中 > 自营；标题含「二手/翻新/官换/配件/定金」扣分。
-输出 `data/find_<时间>.json`：每条带京东价、闲鱼标价（京东价 − discount）、分数、sku、链接。
-
+输出 `data/find_<时间>.json`：每条带京东价、闲鱼标价（京东价 − discount）、分数、sku。
 退出码：0 有候选 / 2 无符合条件 / 3 触发熔断 / 4 京东未登录。
 
 ### Step 1 取价（京东搜索页，不点详情）
@@ -180,7 +195,9 @@ python scripts/postcheck.py <item_id> [...]
 | `doctor.py` | 环境自检 |
 | `bridge_ctl.py` | 桥按需启停（start/ensure/stop/status/autostart-*） |
 | `bridge_server.py` | 桥本体，通常由 bridge_ctl 拉起，空闲自动退出 |
-| `find_products.py` | 自然语言找货：解析 → 搜索 → 打分排序 |
+| `xy_search.py` | 闲鱼站内找货：自然语言 → 搜索 → 过滤 → 打分排序 |
+| `find_products.py` | 京东取价找货（可选链路，需登录京东） |
+| `nlparse.py` | 自然语言解析器（两条链路共用） |
 | `jd_search.py` | 京东只搜取价 + 熔断 |
 | `images.py` | 官网图下载 → 白底 JPG |
 | `listings.py` | 文案/价格/队列生成 |
