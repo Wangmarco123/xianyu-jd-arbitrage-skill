@@ -302,7 +302,7 @@ git clone https://github.com/Wangmarco123/xianyu-jd-arbitrage-skill.git \
 
 ## 更新记录
 
-- **v0.2.0** 桥改按需启停（`bridge_ctl.py`，空闲 900 秒自动退出，不开机自启）；
+- **v1.1** 桥改按需启停（`bridge_ctl.py`，空闲 900 秒自动退出，不开机自启）；
   新增闲鱼站内找货 `xy_search.py`（自然语言 → 搜索 → 过滤 → 打分排序，只读）；
   抽出公共解析器 `nlparse.py`；京东链路改为可选并增加登录态检测。
 - **v0.1.0** 首发：京东只搜取价、官网取图、闲鱼上架、发布体检。

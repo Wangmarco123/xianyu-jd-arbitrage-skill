@@ -1,57 +1,77 @@
-闲鱼·京东代发自动化 —— 本机部署说明
+闲鱼·京东代发自动化 —— 部署说明
+版本：v1.1
+仓库：https://github.com/Wangmarco123/xianyu-jd-arbitrage-skill
 
-一、位置
-  项目目录：C:\Users\wangm\.dsh\skills\xianyu-jd-arbitrage
-  来源仓库：https://github.com/Wangmarco123/xianyu-jd-arbitrage-skill
-  更新方式：在本目录执行 git pull
+一、这是什么
+  一个可被 AI Agent 直接调用的技能包：闲鱼站内找货、京东只搜取价、官网取图、闲鱼上架、发布后体检。
+  所有浏览器操作都复用你自己已登录的 Chrome，不新建浏览器、不接管 Cookie。
 
-二、已部署内容
-  1. 仓库克隆到 DSH 技能目录，DSH 自动识别技能 xianyu-jd-arbitrage
-  2. Python 虚拟环境 .venv（3.12）：websockets 17.4、pillow 13.0.0
-  3. 选品配置 scope.jsonc（由 scope.example.jsonc 复制）
-  4. Chrome 扩展 Xianyu Bridge 已加载（连接 ws://localhost:9444）
+二、放到哪
+  把整个目录放到 Agent 的 skills 根目录，例如：
+    <你的 skills 目录>/xianyu-jd-arbitrage
+  常见位置：~/.dsh/skills（DSH）、~/.agents/skills、~/.claude/skills。
+  放好后 Agent 看到「闲鱼找货 / 上架 / 代发」类需求会自动命中 SKILL.md。
 
-三、桥服务：按需启停，不常驻、不开机自启
+三、环境准备
+  需要 Python 3.9+ 与 Chrome。在项目目录执行：
+    python -m venv .venv
+    Windows：.venv\Scripts\activate      macOS/Linux：source .venv/bin/activate
+    pip install websockets pillow
+
+四、加载 Chrome 扩展（唯一需要手动点的一步）
+  1. 打开 chrome://extensions/ ，右上角开启「开发者模式」
+  2. 点「加载已解压的扩展程序」
+  3. 选择本仓库的 extension/ 目录
+  扩展名应为「Xianyu Bridge」，默认连接 ws://localhost:9444。
+  装好后在同一个 Chrome 里正常登录闲鱼；只有走京东链路时才需要登录京东。
+  换过旧版扩展的，先删旧版再加载，并在 chrome://extensions 点一次「重新加载」。
+
+五、桥服务：按需启停，不常驻、不开机自启
   平时不用管，脚本会自己拉起来；拉起后 900 秒没有脚本活动会自动退出。
 
-  手动控制：
-    启动：.venv\Scripts\python.exe scripts\bridge_ctl.py ensure
-    状态：.venv\Scripts\python.exe scripts\bridge_ctl.py status
-    停止：.venv\Scripts\python.exe scripts\bridge_ctl.py stop
+    .venv\Scripts\python.exe scripts\bridge_ctl.py ensure    # 任务开始：没起就起
+    .venv\Scripts\python.exe scripts\bridge_ctl.py status    # 扩展连接 / 空闲倒计时
+    .venv\Scripts\python.exe scripts\bridge_ctl.py stop      # 任务结束：立刻关
 
-  Windows 双击版：启动桥.cmd / 停止桥.cmd
+  自检：.venv\Scripts\python.exe scripts\doctor.py
+  全部 OK（websockets / Pillow / bridge server / extension / set_match）才能开工。
 
-四、登录态前提（重要）
-  京东搜索页必须已登录，否则会被跳到 passport.jd.com，脚本返回 LOGIN_REQUIRED（退出码 4）。
-  同时请在同一个 Chrome 里登录闲鱼（www.goofish.com），上架才有登录态。
-  登录态过期后重新登录即可，不需要重装扩展。
+六、闲鱼站内找货（只读，不发布）
+  默认链路，只搜索、只读结果页：不点详情、不发消息、不下单。
 
-五、按大概意思找货（新增，闲鱼站内）
-  默认走闲鱼站内搜索，只读：不点详情、不发消息、不下单。
-
-    普通说法：.venv\Scripts\python.exe scripts\xy_search.py --brief "iPhone 15 256G 三千以内"
-    给条件：  .venv\Scripts\python.exe scripts\xy_search.py --keywords "iPhone 15 256G" --min-price 2000 --max-price 3000
-    看热门：  .venv\Scripts\python.exe scripts\xy_search.py --brief "MacBook Air M2" --sort want
+    .venv\Scripts\python.exe scripts\xy_search.py --brief "iPhone 15 256G 三千以内，个人自用最好"
+    .venv\Scripts\python.exe scripts\xy_search.py --keywords "MacBook Air M2" --min-price 3000 --max-price 5000 --sort want
 
   能听懂：品牌、品类、型号、容量（256G/1T）、颜色、预算（8000-12000 / 一万二左右 / 一万一以内 / 8000以上）、数量（两台）。
-  会自动过滤配件/保护壳/贴膜/出租/求购/回收等干扰项，说 256G 却给 128G 的会降权。
-  结果：data\xy_find_<时间>.json，含每条价格、想要人数、标题、链接，以及最低/中位/最高价统计。
+  会自动过滤配件/保护壳/贴膜/出租/求购/回收等干扰项；说好 256G 却给 128G 的降权。
+  结果写到 data/xy_find_<时间>.json，含每条价格、想要人数、标题、链接，以及最低/中位/最高价统计。
 
-  京东链路仍然保留（要把自营货搬去闲鱼时才用，需要登录京东）：
-    .venv\Scripts\python.exe scripts\find_products.py --brief "一万二左右找个苹果笔记本" --products-out products.json
+七、京东取价（可选链路，需要登录京东）
 
-六、完整链路
-  找货 → find_products.py
+    .venv\Scripts\python.exe scripts\find_products.py --brief "一万二左右找个苹果笔记本"
+    .venv\Scripts\python.exe scripts\find_products.py --brief "华为非凡大师 一万一以内" --products-out products.json
+
+  被跳到 passport.jd.com 时返回 LOGIN_REQUIRED（退出码 4），这不是软封，登录后重跑即可。
+
+八、完整链路（京东取价 → 闲鱼上架）
+  取价 → find_products.py 或 jd_search.py
   取图 → images.py（品牌官网图，不用京东主图）
   文案 → listings.py（闲鱼价 = 京东价 − 200）
   上架 → publish.py（先 --dry-run 预览）
   体检 → postcheck.py（发布后 60 秒内）
 
-七、硬规则（违反必踩坑）
-  1. 发布类目固定「其他闲置」，手机类目会被无忧卖锁定
+九、硬规则（违反必踩坑）
+  1. 发布类目固定「其他闲置」，手机类目会被无忧卖锁定，之后改不了文案也删不掉
   2. 绝不打开京东商品详情页，只用搜索页取价
   3. 京东搜索 0 条先看是不是未登录，再判断软封；真软封要静置 2 小时
-  4. 图片只用品牌官网
-  5. 发布按钮必须 CDP 可信点击（脚本已内置）
+  4. 图片只用品牌官网，不用京东主图（促销条/水印/促销价）
+  5. 发布按钮必须 CDP 可信点击，JS 合成点击会被 isTrusted 拦掉
   6. 发布后 60 秒内跑 postcheck.py
-  7. 定价已含 1.6% 鱼小铺服务费口径
+  7. 定价按 1.6% 鱼小铺服务费算到手价
+
+十、常见问题
+  set_match: UNSUPPORTED  → 加载的是旧扩展，删掉重装本仓库的 extension/
+  extension: disconnected → 桥没起或扩展没连上，先 bridge_ctl ensure，再点扩展的「重新加载」
+  京东搜索 0 条         → 先确认登录，再判断软封
+  发布点了没反应        → 必须用 click_trusted，不能 JS click
+  发布后改文案不生效    → 被无忧卖锁定，停止重试，走 APP/客服
