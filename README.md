@@ -66,8 +66,12 @@ skill-xianyu-jd-arbitrage/
 ├── extension/                # Chrome 扩展「Xianyu Bridge」（含 set_match 补丁）
 ├── scripts/
 │   ├── doctor.py             # 环境自检（依赖/端口/扩展连接/set_match 能力）
-│   ├── bridge_server.py      # 本地 WebSocket 桥
+│   ├── bridge_ctl.py         # 桥按需启停（start/ensure/stop/status/autostart-*）
+│   ├── bridge_server.py      # 本地 WebSocket 桥（支持 --idle-exit 空闲自退）
 │   ├── xyclient.py           # 桥客户端：navigate/evaluate/可信点击/截图
+│   ├── nlparse.py            # 自然语言解析：品牌/品类/型号/容量/预算/数量（两条链路共用）
+│   ├── xy_search.py          # 闲鱼站内找货：搜索 → 过滤 → 打分排序（只读）
+│   ├── find_products.py      # 京东取价找货（可选链路，需登录京东）
 │   ├── jd_search.py          # 京东只搜不点详情 + 节流 + 熔断 + 价格体检
 │   ├── images.py             # 官网图下载（苹果 CDN / 通用 URL 列表 → 白底 JPG）
 │   ├── listings.py           # 生成标题/文案/价格与发布队列
@@ -108,21 +112,45 @@ pip install websockets pillow
 ### 3. 自检
 
 ```bash
+python scripts/bridge_ctl.py ensure    # 没起就拉起来（空闲自动退出，不常驻）
 python scripts/doctor.py
 ```
 
 期望输出：`websockets OK` / `bridge server: up` / `extension: connected` / `set_match: ok`。
 `set_match: UNSUPPORTED` 说明加载的是**没打补丁的旧扩展**，回第 1 步重新加载。
 
-### 4. 起桥
+### 4. 桥服务：按需启停，不常驻
 
 ```bash
-python scripts/bridge_server.py     # 前台常驻，或自行托管为后台服务
+python scripts/bridge_ctl.py ensure     # 任务开始：没起就起
+python scripts/bridge_ctl.py status     # 扩展连接 / 空闲倒计时
+python scripts/bridge_ctl.py stop       # 任务结束：立刻关
 ```
+
+- 拉起时默认带 `--idle-exit 900`：900 秒没有脚本活动就自己退出，下次用到再拉起；
+- 扩展每 3 秒自动重连，桥重启后无需手动刷新扩展；
+- 开机自启默认关闭，需要时用 `python scripts/bridge_ctl.py autostart-on`。
+
+> 所有脚本都会自己 `ensure` 桥，一般不用手动起。
 
 ---
 
-## 快速开始（4 步）
+## 快速开始
+
+### A. 只想在闲鱼里找货 / 比价（只读，不发布）
+
+```bash
+# 说人话就行：品牌/品类/型号/容量/颜色/预算/数量都能解析
+python scripts/xy_search.py --brief "iPhone 15 256G 三千以内，个人自用最好"
+
+# 也可以直接给条件和排序
+python scripts/xy_search.py --keywords "MacBook Air M2" --min-price 3000 --max-price 5000 --sort want
+```
+
+只搜索、只读结果页：不点详情、不发消息、不下单。自动剔除配件/保护壳/贴膜/出租/求购/回收等干扰项，
+说好 256G 却给 128G 的会降权。输出 `data/xy_find_<时间>.json`，带最低/中位/最高价，可直接看行情。
+
+### B. 京东取价 → 闲鱼上架（完整链路）
 
 ```bash
 # 0) 复制配置并改成你的选品
@@ -177,6 +205,8 @@ python scripts/postcheck.py 1092343355054
 ## 已知限制
 
 - 只支持「你自己的已登录 Chrome」，不能用于无人值守服务器环境。
+- 京东搜索页需要**已登录**，被跳到 `passport.jd.com` 时脚本返回 `LOGIN_REQUIRED`（退出码 4），不是软封。
+- 闲鱼搜索结果页结构随改版会变，卡片选择器目前匹配 `a[href*="item?id="]` + `[class*="price"]`，失效时改 `xy_search.py` 的 `EXTRACT_JS`。
 - 京东搜索页结构随改版变化，`jd_search.py` 的提取逻辑可能需要按新版调整。
 - 华为 / 佳能 / 索尼 / 尼康 / 富士的官网图源需按各自站点补 selector（苹果已跑通，其余见 `references/pitfalls.md`）。
 - 闲鱼「无忧卖」一旦锁定，本仓库**无法**解除，只能走 APP / 客服。
@@ -267,6 +297,15 @@ git clone https://github.com/Wangmarco123/xianyu-jd-arbitrage-skill.git \
 ```
 
 之后 Agent 只要看到「闲鱼上架/京东取价/代发」类需求，就会命中 `SKILL.md` 的 description 触发。
+
+---
+
+## 更新记录
+
+- **v0.2.0** 桥改按需启停（`bridge_ctl.py`，空闲 900 秒自动退出，不开机自启）；
+  新增闲鱼站内找货 `xy_search.py`（自然语言 → 搜索 → 过滤 → 打分排序，只读）；
+  抽出公共解析器 `nlparse.py`；京东链路改为可选并增加登录态检测。
+- **v0.1.0** 首发：京东只搜取价、官网取图、闲鱼上架、发布体检。
 
 ---
 
